@@ -43,6 +43,7 @@ h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
 .bar { height: 8px; background: var(--track); border-radius: 4px; margin: 5px 0 4px; overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 4px; }
 .meta { color: var(--muted); font-size: 12px; }
+.t { white-space: nowrap; }
 .gate { max-width: 340px; margin: 18vh auto 0; padding: 0 16px; }
 .gate input { width: 100%; font: inherit; padding: 10px 12px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--card); color: var(--ink); margin: 14px 0 8px; }
@@ -70,7 +71,7 @@ footer { margin-top: 26px; color: var(--muted); font-size: 12px; line-height: 1.
   <div class="grid" id="grid"></div>
   <footer>
     读数来自各号自己的 Claude 用量接口,每 10 分钟取一次;很久没用的号拿不到新读数,显示的是最后一次读数和推算结果。
-    周额度按固定周期重置,过了重置时间就当已恢复(推算);5 小时窗口从下次使用开始计,没在用时没有重置时间。时间为北京时间,括号内为迪拜时间。
+    周额度按固定周期重置,过了重置时间就当已恢复(推算);5 小时窗口从下次使用开始计,没在用时没有重置时间。每个时间都写两遍:前面是中国大陆(北京)时间,后面是迪拜时间,迪拜比北京晚 4 小时;迪拜那边日期不同时会另写日期。
   </footer>
 </main>
 <script>
@@ -105,7 +106,9 @@ function fmt(d, offsetH) {
 function when(iso) {
   if (!iso) return "";
   const d = new Date(iso);
-  return `${fmt(d, 8)}(${fmt(d, 4).split(" ")[1]})`;
+  // Both zones spelled out; Dubai repeats the date only when it falls on a different day.
+  const [bd, bt] = fmt(d, 8).split(" "), [dd, dt] = fmt(d, 4).split(" ");
+  return `<span class="t">${bd} ${bt} 北京 · ${dd === bd ? "" : dd + " "}${dt} 迪拜</span>`;
 }
 function span(ms) {
   const m = Math.round(Math.abs(ms) / 60000);
@@ -189,7 +192,7 @@ function render() {
   });
   const free = accs.filter(a => a._status[0] === "ok").map(a => a.code);
   document.getElementById("summary").innerHTML =
-    `可用 <b>${free.length ? free.map(esc).join("、") : "无"}</b> · 数据更新于 ${when(board.generated_at)}(${ago(board.generated_at)}) <button class="link" id="refresh">刷新</button>`;
+    `可用 <b>${free.length ? free.map(esc).join("、") : "无"}</b> · 数据更新于 ${when(board.generated_at)},${ago(board.generated_at)} <button class="link" id="refresh">刷新</button>`;
   document.getElementById("refresh").onclick = () => refresh(true);
   const age = Date.now() - new Date(board.generated_at);
   document.getElementById("stale").innerHTML = age > 30 * 60000
@@ -197,7 +200,7 @@ function render() {
   document.getElementById("grid").innerHTML = accs.map(a => `
     <div class="card">
       <div class="head"><div><div class="name">${esc(a.code)}</div>
-        <div class="read">${a.last_live ? `读数于 ${when(a.last_live)}(${ago(a.last_live)})` : "还没有读数"}</div></div>
+        <div class="read">${a.last_live ? `读数于 ${when(a.last_live)},${ago(a.last_live)}` : "还没有读数"}</div></div>
         <span class="pill ${a._status[0]}">${a._status[1]}</span></div>
       ${windowHtml("5 小时", a._f)}
       ${windowHtml("每周", a._w)}
