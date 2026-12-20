@@ -67,12 +67,12 @@ footer { margin-top: 26px; color: var(--muted); font-size: 12px; line-height: 1.
   <div id="err" class="err"></div>
 </div>
 <main id="app" hidden>
-  <h1>Claude 额度看板</h1>
+  <h1>额度看板</h1>
   <div class="sub" id="summary"></div>
   <div id="stale"></div>
   <div class="grid" id="grid"></div>
   <footer>
-    读数来自各号自己的 Claude 用量接口,每 10 分钟取一次;很久没用的号拿不到新读数,显示的是最后一次读数和推算结果。
+    读数来自各号自己的 Claude 用量接口,每 10 分钟取一次;Google Ultra 那张卡来自 Antigravity 命令行自带的额度查询,同样每 10 分钟一次,Gemini 和 Claude/GPT 两组模型各有 5 小时和每周两个额度。很久没用的号拿不到新读数,显示的是最后一次读数和推算结果。
     周额度按固定周期重置,过了重置时间就当已恢复(推算);5 小时窗口从下次使用开始计,没在用时显示「未开始计时,额度满」。红框的是要续费的号。订阅日期按迪拜日期算,不续的号过了到期日就从看板上去掉。每个时间都写两遍:前面是中国大陆(北京)时间,后面是迪拜时间,迪拜比北京晚 4 小时;迪拜那边日期不同时会另写日期。
   </footer>
 </main>
@@ -201,6 +201,15 @@ function esc(s) {
 function render() {
   if (!board) return;
   const accs = board.accounts.map(a => {
+    if (a.windows) {
+      const ws = a.windows.map(w => Object.assign(view(w, w.weekly), { title: `${w.group} ${w.title}`, weekly: w.weekly }));
+      const limited = v => v.state === "ok" && !v.passed && v.used >= 1;
+      const st = ws.some(v => v.weekly && limited(v)) ? ["bad", "周限额中"]
+        : ws.some(limited) ? ["warn", "5 小时限额中"]
+        : ws.some(v => v.weekly && v.state === "ok" && !v.passed && v.used >= 0.9) ? ["warn", "周额度将尽"]
+        : ["ok", "可用"];
+      return Object.assign({}, a, { _ws: ws, _status: st });
+    }
     const f = view(a.five_hour, false), w = a.no_weekly ? { state: "free" } : view(a.seven_day, true);
     return Object.assign({}, a, { _f: f, _w: w, _status: status(a, f, w) });
   });
@@ -217,8 +226,8 @@ function render() {
         <div class="read">${a.last_live ? `读数于 ${when(a.last_live)},${ago(a.last_live)}` : "还没有读数"}</div>
         ${a.plan_end ? `<div class="read plan">${planEnd(a)}</div>` : ""}</div>
         <span class="pill ${a._status[0]}">${a._status[1]}</span></div>
-      ${windowHtml("5 小时", a._f)}
-      ${windowHtml("每周", a._w)}
+      ${a._ws ? a._ws.map(v => windowHtml(esc(v.title), v)).join("")
+        : windowHtml("5 小时", a._f) + windowHtml("每周", a._w)}
     </div>`).join("");
 }
 
