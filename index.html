@@ -32,6 +32,8 @@ h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
 .head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
 .name { font-weight: 650; font-size: 16px; }
 .read { color: var(--muted); font-size: 12px; }
+.card.renew { border: 2px solid #e5484d; }
+.card.renew .name, .card.renew .plan { color: #e5484d; font-weight: 600; }
 .pill { font-size: 12px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
 .pill.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .pill.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
@@ -71,7 +73,7 @@ footer { margin-top: 26px; color: var(--muted); font-size: 12px; line-height: 1.
   <div class="grid" id="grid"></div>
   <footer>
     读数来自各号自己的 Claude 用量接口,每 10 分钟取一次;很久没用的号拿不到新读数,显示的是最后一次读数和推算结果。
-    周额度按固定周期重置,过了重置时间就当已恢复(推算);5 小时窗口从下次使用开始计,没在用时显示「未开始计时,额度满」。订阅日期按迪拜日期算,不续的号过了到期日就从看板上去掉。每个时间都写两遍:前面是中国大陆(北京)时间,后面是迪拜时间,迪拜比北京晚 4 小时;迪拜那边日期不同时会另写日期。
+    周额度按固定周期重置,过了重置时间就当已恢复(推算);5 小时窗口从下次使用开始计,没在用时显示「未开始计时,额度满」。红框的是要续费的号。订阅日期按迪拜日期算,不续的号过了到期日就从看板上去掉。每个时间都写两遍:前面是中国大陆(北京)时间,后面是迪拜时间,迪拜比北京晚 4 小时;迪拜那边日期不同时会另写日期。
   </footer>
 </main>
 <script>
@@ -210,10 +212,10 @@ function render() {
   document.getElementById("stale").innerHTML = age > 30 * 60000
     ? `<div class="stale">数据已经 ${span(age)}没更新,下面的用量读数是旧的。</div>` : "";
   document.getElementById("grid").innerHTML = accs.map(a => `
-    <div class="card">
+    <div class="card${a.renew ? " renew" : ""}">
       <div class="head"><div><div class="name">${esc(a.code)}</div>
         <div class="read">${a.last_live ? `读数于 ${when(a.last_live)},${ago(a.last_live)}` : "还没有读数"}</div>
-        ${a.plan_end ? `<div class="read">${planEnd(a)}</div>` : ""}</div>
+        ${a.plan_end ? `<div class="read plan">${planEnd(a)}</div>` : ""}</div>
         <span class="pill ${a._status[0]}">${a._status[1]}</span></div>
       ${windowHtml("5 小时", a._f)}
       ${windowHtml("每周", a._w)}
