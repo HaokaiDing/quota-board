@@ -71,14 +71,11 @@ footer { margin-top: 26px; color: var(--muted); font-size: 12px; line-height: 1.
   <div class="sub" id="summary"></div>
   <div id="stale"></div>
   <div class="grid" id="grid"></div>
-  <footer>
-    读数来自各号自己的 Claude 用量接口,每 10 分钟取一次;Google Ultra 那张卡来自 Antigravity 命令行自带的额度查询,同样每 10 分钟一次,Gemini 和 Claude/GPT 两组模型各有 5 小时和每周两个额度。很久没用的号拿不到新读数,显示的是最后一次读数和推算结果。
-    周额度按固定周期重置,过了重置时间就当已恢复(推算);5 小时窗口从下次使用开始计,没在用时显示「未开始计时,额度满」。红框的是要续费的号。订阅日期按迪拜日期算,不续的号过了到期日就从看板上去掉。每个时间都写两遍:前面是中国大陆(北京)时间,后面是迪拜时间,迪拜比北京晚 4 小时;迪拜那边日期不同时会另写日期。
-  </footer>
+  <footer>红框为续费账号，订阅日期按迪拜时间计算。</footer>
 </main>
 <script>
 const KEY = "quota-board-pw";
-let board = null, pass = null;
+let board = null, pass = null, loadedAt = 0;
 
 function b64(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
 
@@ -119,7 +116,11 @@ function span(ms) {
   if (h) return `${h} 小时 ${mm} 分`;
   return `${mm} 分`;
 }
-function ago(iso) { return iso ? span(Date.now() - new Date(iso)) + "前" : ""; }
+function ago(iso) {
+  if (!iso) return "";
+  const m = Math.round(Math.abs(Date.now() - new Date(iso)) / 60000);
+  return m < 1 ? "刚刚" : span(m * 60000) + "前";
+}
 
 // Re-evaluate on the client so a reset that passes while the page is open shows at once.
 function view(w, weekly) {
@@ -147,40 +148,48 @@ function planEnd(a) {
   const end = Date.UTC(y, m - 1, d);
   const t = new Date(Date.now() + 4 * 36e5);
   const days = Math.round((end - Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate())) / 864e5);
-  const left = days === 0 ? "今天" : days === 1 ? "明天" : `还有 ${days} 天`;
-  return a.renew ? `订阅 ${m}/${d} 续费(${left})` : `订阅 ${m}/${d} 到期,不续(${left})`;
+  const left = days < 0 ? "已到期" : days === 0 ? "今天" : days === 1 ? "明天" : `${days} 天后`;
+  return a.renew ? `${m}/${d} 续费（${left}）` : `${m}/${d} 到期不续（${left}）`;
 }
 
-function windowHtml(title, v) {
+function isOlder(ts, refTs) {
+  return !!ts && !!refTs && (refTs - new Date(ts).getTime() > 15 * 60000);
+}
+
+function windowHtml(title, v, refTs) {
   if (v.state === "free") {
     return `<div class="win"><div class="row"><span>${title}</span><span class="pct">无周限制</span></div>
-      <div class="bar"></div><div class="meta">这个号没有周额度</div></div>`;
+      <div class="bar"></div></div>`;
   }
   if (v.state === "none") {
     return `<div class="win"><div class="row"><span>${title}</span><span class="pct">无记录</span></div>
-      <div class="bar"></div><div class="meta">还没有实测或限额记录</div></div>`;
+      <div class="bar"></div></div>`;
   }
   let pct, width, fill, lines = [];
   if (v.unknown) {
     pct = "未知"; width = 0; fill = "var(--ok)";
-    lines.push(`${when(v.last_reset)} 已重置,${when(v.used_since)} 又用过,没有实测`);
+    lines.push(`${when(v.last_reset)} 已重置，${when(v.used_since)} 后有使用（无新读数）`);
   } else if (v.passed) {
     pct = "已恢复"; width = 0; fill = "var(--ok)";
-    lines.push(`${when(v.last_reset)} 已重置,之后没有新读数`);
+    lines.push(`${when(v.last_reset)} 已重置`);
   } else {
     pct = Math.round(v.used * 100) + "%"; width = Math.min(100, v.used * 100); fill = color(v.used);
-    lines.push(v.source === "live" ? `实测于 ${ago(v.as_of)}` : `撞限额报错于 ${when(v.as_of)}`);
+    if (v.source !== "live") {
+      lines.push(`已限额（${when(v.as_of)}）`);
+    } else if (isOlder(v.as_of, refTs)) {
+      lines.push(`更新于 ${ago(v.as_of)}`);
+    }
   }
   if (!v.resets && !v.unknown && !v.passed && v.used === 0) {
-    lines.push("未开始计时,额度满");
+    lines.push("未开始计时，额度满");
   }
   if (v.resets) {
     const left = new Date(v.resets) - Date.now();
-    lines.push(`${v.passed ? "下次重置" : "重置"} ${when(v.resets)} · 还有 ${span(left)}`);
+    lines.push(`${v.passed ? "下次重置" : "重置"} ${when(v.resets)}（${span(left)}后）`);
   }
   return `<div class="win"><div class="row"><span>${title}</span><span class="pct">${pct}</span></div>
     <div class="bar"><i style="width:${width}%;background:${fill}"></i></div>
-    <div class="meta">${lines.join("<br>")}</div></div>`;
+    ${lines.length ? `<div class="meta">${lines.join("<br>")}</div>` : ""}</div>`;
 }
 
 function status(a, f, w) {
@@ -214,21 +223,27 @@ function render() {
     return Object.assign({}, a, { _f: f, _w: w, _status: status(a, f, w) });
   });
   const free = accs.filter(a => a._status[0] === "ok").map(a => a.code);
+  const genTs = new Date(board.generated_at).getTime();
   document.getElementById("summary").innerHTML =
-    `可用 <b>${free.length ? free.map(esc).join("、") : "无"}</b> · 数据更新于 ${when(board.generated_at)},${ago(board.generated_at)} <button class="link" id="refresh">刷新</button>`;
+    `可用：<b>${free.length ? free.map(esc).join("、") : "无"}</b> · 更新于 ${when(board.generated_at)}（${ago(board.generated_at)}） <button class="link" id="refresh">刷新</button>`;
   document.getElementById("refresh").onclick = () => refresh(true);
-  const age = Date.now() - new Date(board.generated_at);
+  const age = Date.now() - genTs;
   document.getElementById("stale").innerHTML = age > 30 * 60000
-    ? `<div class="stale">数据已经 ${span(age)}没更新,下面的用量读数是旧的。</div>` : "";
-  document.getElementById("grid").innerHTML = accs.map(a => `
+    ? `<div class="stale">已 ${span(age)} 未更新，以下用量可能已过期。</div>` : "";
+  document.getElementById("grid").innerHTML = accs.map(a => {
+    const readNote = !a.last_live ? "暂无读数"
+      : isOlder(a.last_live, genTs) ? `最近读数 ${ago(a.last_live)}（${when(a.last_live)}）` : "";
+    const refTs = a.last_live ? new Date(a.last_live).getTime() : genTs;
+    return `
     <div class="card${a.renew ? " renew" : ""}">
       <div class="head"><div><div class="name">${esc(a.code)}</div>
-        <div class="read">${a.last_live ? `读数于 ${when(a.last_live)},${ago(a.last_live)}` : "还没有读数"}</div>
+        ${readNote ? `<div class="read">${readNote}</div>` : ""}
         ${a.plan_end ? `<div class="read plan">${planEnd(a)}</div>` : ""}</div>
         <span class="pill ${a._status[0]}">${a._status[1]}</span></div>
-      ${a._ws ? a._ws.map(v => windowHtml(esc(v.title), v)).join("")
-        : windowHtml("5 小时", a._f) + windowHtml("每周", a._w)}
-    </div>`).join("");
+      ${a._ws ? a._ws.map(v => windowHtml(esc(v.title), v, refTs)).join("")
+        : windowHtml("5 小时", a._f, refTs) + windowHtml("每周", a._w, refTs)}
+    </div>`;
+  }).join("");
 }
 
 async function refresh(force) {
@@ -250,7 +265,7 @@ document.getElementById("f").addEventListener("submit", async e => {
   const err = document.getElementById("err");
   err.textContent = "";
   try { await open(document.getElementById("pw").value, true); }
-  catch (x) { err.textContent = x.message === "fetch" ? "数据读取失败,稍后再试" : "密码不对"; }
+  catch (x) { err.textContent = x.message === "fetch" ? "数据读取失败，稍后再试" : "密码不对"; }
 });
 
 (async () => {
